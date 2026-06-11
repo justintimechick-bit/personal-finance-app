@@ -89,6 +89,22 @@ export interface Allocation {
   tierName?: string;
 }
 
+// Where a balance observation / snapshot came from.
+export type BalanceSource = 'manual' | 'paycheck';
+
+// Append-only record of an observed balance. Balances are the source of
+// truth: every edit (manual or via Payday) appends one of these, while the
+// Account/Liability row keeps only the latest value, denormalized.
+export interface BalanceEntry {
+  id: number;
+  // Exactly one of accountId / liabilityId is set.
+  accountId?: number;
+  liabilityId?: number;
+  date: string; // ISO date
+  balance: number;
+  source: BalanceSource;
+}
+
 export interface NetWorthSnapshot {
   id: number;
   date: string; // ISO
@@ -97,6 +113,7 @@ export interface NetWorthSnapshot {
   totalDebt: number;
   totalCreditCard?: number;
   netWorth: number;
+  source?: BalanceSource; // optional: pre-v2 snapshots (paycheck-only era) lack it
   notes?: string;
 }
 

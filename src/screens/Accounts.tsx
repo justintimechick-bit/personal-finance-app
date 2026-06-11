@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db';
+import { db, observeAccountBalance, observeLiabilityBalance, captureSnapshot } from '../db';
 import { fmtDate } from '../core/dates';
 import { Cell, Tag, Money, CurrencyInput } from '../components/UI';
 import { scheduleAutoSave } from '../sync/driveSync';
@@ -51,18 +51,22 @@ export default function Accounts() {
     scheduleAutoSave(500);
   }
   async function updateAccountBalance(id: number, balance: number) {
-    await db.accounts.update(id, { balance, lastUpdated: new Date().toISOString().slice(0, 10) });
+    // Records the observation in balance history + refreshes today's snapshot
+    await observeAccountBalance(id, balance);
     scheduleAutoSave(500); setEditingAcctId(null); showToast('Balance updated', 'success');
   }
   const updateAccountField = async (id: number, field: string, value: any) => {
     await db.accounts.update(id, { [field]: value }); scheduleAutoSave(500);
   };
   async function updateLiabilityBalance(id: number, balance: number) {
-    await db.liabilities.update(id, { balance });
+    await observeLiabilityBalance(id, balance);
     scheduleAutoSave(500); setEditingLiabId(null); showToast('Liability updated', 'success');
   }
   const updateLiabilityField = async (id: number, field: string, value: any) => {
-    await db.liabilities.update(id, { [field]: value }); scheduleAutoSave(500);
+    await db.liabilities.update(id, { [field]: value });
+    // Toggling a liability active/inactive moves total debt — keep the day's snapshot honest
+    if (field === 'isActive') await captureSnapshot({ source: 'manual', notes: 'Liability status changed' });
+    scheduleAutoSave(500);
   };
   async function addAccount() {
     const name = prompt('Account name?'); if (!name) return;
@@ -75,8 +79,18 @@ export default function Accounts() {
     await db.liabilities.add({ name, type: 'other', balance: 0, apr: 0, minimumPayment: 0, isRevolving: false, isActive: true } as any);
     scheduleAutoSave(500);
   }
-  async function deleteAccount(id: number) { if (!confirm('Delete this account?')) return; await db.accounts.delete(id); scheduleAutoSave(500); }
-  async function deleteLiability(id: number) { if (!confirm('Delete this liability?')) return; await db.liabilities.delete(id); scheduleAutoSave(500); }
+  async function deleteAccount(id: number) {
+    if (!confirm('Delete this account?')) return;
+    await db.accounts.delete(id);
+    await captureSnapshot({ source: 'manual', notes: 'Account removed' });
+    scheduleAutoSave(500);
+  }
+  async function deleteLiability(id: number) {
+    if (!confirm('Delete this liability?')) return;
+    await db.liabilities.delete(id);
+    await captureSnapshot({ source: 'manual', notes: 'Liability removed' });
+    scheduleAutoSave(500);
+  }
 
   const totalAssets = accounts.reduce((s, a) => s + a.balance, 0);
   const totalLiab = liabilities.filter(l => l.isActive).reduce((s, l) => s + l.balance, 0);

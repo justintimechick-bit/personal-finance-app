@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   Account, Liability, IncomeSource, FixedExpense, Tier,
-  PaycheckEvent, NetWorthSnapshot, Settings,
+  PaycheckEvent, NetWorthSnapshot, Settings, BalanceEntry,
 } from '../types';
 
 export class FinanceDB extends Dexie {
@@ -12,6 +12,7 @@ export class FinanceDB extends Dexie {
   tiers!: Table<Tier, number>;
   paycheckEvents!: Table<PaycheckEvent, number>;
   netWorthSnapshots!: Table<NetWorthSnapshot, number>;
+  balanceHistory!: Table<BalanceEntry, number>;
   settings!: Table<Settings, number>;
   // Also stash the File System Access handle as an opaque record
   meta!: Table<{ key: string; value: any }, string>;
@@ -28,6 +29,24 @@ export class FinanceDB extends Dexie {
       netWorthSnapshots: '++id, date',
       settings: 'id',
       meta: 'key',
+    });
+    // v2: balances become the source of truth — every edit appends an
+    // observation here instead of silently overwriting the latest value.
+    this.version(2).stores({
+      balanceHistory: '++id, accountId, liabilityId, date',
+    }).upgrade(async tx => {
+      // Backfill one baseline observation per existing account/liability so
+      // delta-based stats (savings rate, trends) have a starting point.
+      // An account's current balance is by definition its balance as of
+      // lastUpdated; liabilities don't track that, so they baseline at today.
+      const today = new Date().toISOString().slice(0, 10);
+      const accounts = await tx.table('accounts').toArray();
+      const liabilities = await tx.table('liabilities').toArray();
+      const entries = [
+        ...accounts.map(a => ({ accountId: a.id, date: a.lastUpdated || today, balance: a.balance, source: 'manual' })),
+        ...liabilities.map(l => ({ liabilityId: l.id, date: today, balance: l.balance, source: 'manual' })),
+      ];
+      if (entries.length) await tx.table('balanceHistory').bulkAdd(entries);
     });
   }
 }
