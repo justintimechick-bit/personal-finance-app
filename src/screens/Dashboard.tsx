@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { db } from '../db';
 import { Cell, Tag, Money, Bar, Spark, useMaskedFmt } from '../components/UI';
-import { netWorth, totalLiquid, totalInvested, totalOther, totalDebt, monthlyExpenseTotal, savingsRateYTD, ccRunway, ytdSavings } from '../core/calc';
+import { netWorth, totalLiquid, totalInvested, totalOther, totalDebt, monthlyExpenseTotal, savingsRateObserved, ccRunway, ytdSavingsObserved } from '../core/calc';
 import { allocate } from '../core/allocator';
 import { fmtDate, convertCadence } from '../core/dates';
 
@@ -15,11 +15,12 @@ export default function Dashboard() {
   const tiers = useLiveQuery(() => db.tiers.toArray(), []);
   const history = useLiveQuery(() => db.paycheckEvents.toArray(), []);
   const snapshots = useLiveQuery(() => db.netWorthSnapshots.orderBy('date').toArray(), []);
+  const balanceHistory = useLiveQuery(() => db.balanceHistory.toArray(), []);
   const settings = useLiveQuery(() => db.settings.get(1), []);
 
   const maskedFmt = useMaskedFmt();
 
-  if (!accounts || !liabilities || !incomeSources || !expenses || !tiers || !history || !snapshots || !settings) {
+  if (!accounts || !liabilities || !incomeSources || !expenses || !tiers || !history || !snapshots || !balanceHistory || !settings) {
     return <div className="text-ink-500 p-8">Loading…</div>;
   }
 
@@ -46,8 +47,8 @@ export default function Dashboard() {
       .reduce((s, e) => s + convertCadence(e.amount, e.cadence, primaryIncome.cadence), 0),
   ) : null;
 
-  const savingsRate = savingsRateYTD(history, accounts);
-  const ytdSaved = ytdSavings(history, accounts);
+  const savingsRate = savingsRateObserved(balanceHistory, accounts, liabilities, incomeSources, history);
+  const ytdSaved = ytdSavingsObserved(balanceHistory, accounts, liabilities);
   const monthlyExp = monthlyExpenseTotal(expenses);
   const activeTiers = [...tiers].filter(t => t.isActive).sort((a, b) => a.priority - b.priority);
   const sparkData = snapshots.length > 1 ? snapshots.map(s => s.netWorth) : [nw, nw];
@@ -69,7 +70,7 @@ export default function Dashboard() {
           helpTitle="Net Worth"
           help={<>
             <p>Sum of <strong>every account balance</strong> minus the sum of <strong>active liability balances</strong>.</p>
-            <p>"On track" turns on when your savings rate YTD meets the target you set in Settings → App Preferences. The little spark line is your net worth trend across recent net-worth snapshots (one per applied paycheck).</p>
+            <p>"On track" turns on when your savings rate YTD meets the target you set in Settings → App Preferences. The little spark line is your net worth trend across recent net-worth snapshots (one per day with balance activity).</p>
           </>}
         >
           <div style={{ position:'absolute', right:-24, top:-24, width:160, height:160, borderRadius:'50%', background:'rgba(74,222,128,0.06)', pointerEvents:'none' }} />
@@ -115,9 +116,9 @@ export default function Dashboard() {
           className="cell-flex"
           helpTitle="Savings Rate YTD"
           help={<>
-            <p>Of every dollar of paycheck applied this year, how many went somewhere other than your checking account?</p>
-            <p>Formula: (sum of paycheck allocations to non-checking accounts and liability paydowns this year) ÷ (sum of net pay applied this year). Liability paydowns count as savings — they raise net worth identically to a deposit.</p>
-            <p>Target is set in Settings → App Preferences.</p>
+            <p>Of every dollar you earned this year, how much ended up somewhere other than checking?</p>
+            <p>Formula: (growth across your non-checking accounts + debt paydown since Jan 1, from observed balances) ÷ (estimated YTD income). Liability paydowns count as savings — they raise net worth identically to a deposit. Account growth includes market movement.</p>
+            <p>Income is estimated from your active income sources' cadence; irregular sources count only when logged on Payday. Target is set in Settings → App Preferences.</p>
           </>}
         >
           <Tag onGreen>Savings Rate YTD</Tag>
@@ -227,7 +228,7 @@ export default function Dashboard() {
           className="flex-1"
           style={{ minHeight: 200 }}
           helpTitle="Net Worth Over Time"
-          help={<p>One data point per applied paycheck — every time you click "Apply paycheck", a snapshot of net worth is stored. The chart starts when you have at least 2 snapshots. For multi-line breakdowns (liquid, debt, credit cards), see the Trends page.</p>}
+          help={<p>One data point per day with balance activity — updating a balance on the Accounts screen or applying a paycheck refreshes that day's snapshot. The chart starts when you have at least 2 snapshots. For multi-line breakdowns (liquid, debt, credit cards), see the Trends page.</p>}
         >
           <Tag>Net Worth Over Time</Tag>
           <div className="mt-2 h-[calc(100%-24px)]">

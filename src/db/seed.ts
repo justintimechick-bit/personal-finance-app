@@ -1,4 +1,5 @@
 import { db } from './schema';
+import { backfillBalanceHistory } from './observations';
 import type {
   Account, Liability, IncomeSource, FixedExpense, Tier, Settings,
 } from '../types';
@@ -77,12 +78,12 @@ export async function wipeDatabase(): Promise<void> {
   await db.transaction(
     'rw',
     [db.accounts, db.liabilities, db.incomeSources, db.fixedExpenses, db.tiers,
-     db.paycheckEvents, db.netWorthSnapshots, db.settings, db.meta],
+     db.paycheckEvents, db.netWorthSnapshots, db.balanceHistory, db.settings, db.meta],
     async () => {
       await Promise.all([
         db.accounts.clear(), db.liabilities.clear(), db.incomeSources.clear(),
         db.fixedExpenses.clear(), db.tiers.clear(), db.paycheckEvents.clear(),
-        db.netWorthSnapshots.clear(), db.settings.clear(),
+        db.netWorthSnapshots.clear(), db.balanceHistory.clear(), db.settings.clear(),
       ]);
       await db.meta.put({ key: 'wiped', value: true });
       await db.settings.put({
@@ -100,7 +101,8 @@ export async function wipeDatabase(): Promise<void> {
 export async function seedDatabase(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.accounts, db.liabilities, db.incomeSources, db.fixedExpenses, db.tiers, db.settings, db.meta],
+    [db.accounts, db.liabilities, db.incomeSources, db.fixedExpenses, db.tiers,
+     db.balanceHistory, db.settings, db.meta],
     async () => {
       const existing = await db.accounts.count();
       if (existing > 0) return;
@@ -111,6 +113,8 @@ export async function seedDatabase(): Promise<void> {
       await db.fixedExpenses.bulkAdd(seedExpenses as FixedExpense[]);
       await db.tiers.bulkAdd(seedTiers as Tier[]);
       await db.settings.put(seedSettings);
+      // Baseline balance observations so delta-based stats start from day one
+      await backfillBalanceHistory();
       // Clear the "wiped" flag so seeding works as expected on future loads
       await db.meta.delete('wiped');
     },
@@ -121,12 +125,12 @@ export async function resetDatabase(): Promise<void> {
   await db.transaction(
     'rw',
     [db.accounts, db.liabilities, db.incomeSources, db.fixedExpenses, db.tiers,
-     db.paycheckEvents, db.netWorthSnapshots, db.settings, db.meta],
+     db.paycheckEvents, db.netWorthSnapshots, db.balanceHistory, db.settings, db.meta],
     async () => {
       await Promise.all([
         db.accounts.clear(), db.liabilities.clear(), db.incomeSources.clear(),
         db.fixedExpenses.clear(), db.tiers.clear(), db.paycheckEvents.clear(),
-        db.netWorthSnapshots.clear(), db.settings.clear(), db.meta.clear(),
+        db.netWorthSnapshots.clear(), db.balanceHistory.clear(), db.settings.clear(), db.meta.clear(),
       ]);
     },
   );

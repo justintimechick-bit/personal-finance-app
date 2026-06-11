@@ -26,12 +26,12 @@ export default function Trends() {
       <>
         <div className="screen-header">
           <h1 className="screen-title">Trends</h1>
-          <div className="screen-meta">Snapshots are captured each payday.</div>
+          <div className="screen-meta">Snapshots are captured whenever balances change.</div>
         </div>
         <Cell className="flex-1 grid place-items-center">
           <div className="text-center">
             <div className="text-[14px] text-ink-900 font-semibold mb-1">Not enough history yet</div>
-            <div className="text-[11px] text-ink-500">Run a few paychecks on the Payday screen to build a trend.</div>
+            <div className="text-[11px] text-ink-500">Update a balance on the Accounts screen or log a paycheck to start building a trend.</div>
           </div>
         </Cell>
       </>
@@ -52,14 +52,14 @@ export default function Trends() {
           style={{ gridColumn: '1/4' }}
           helpTitle="Balances Over Time"
           help={<>
-            <p>Four series, one data point per applied paycheck:</p>
+            <p>Four series, one data point per day with balance activity:</p>
             <ul className="list-disc ml-4 space-y-0.5">
               <li><span style={{color:'#4ade80'}}>Net Worth</span> — all assets minus active debt</li>
               <li><span style={{color:'#60a5fa'}}>Liquid</span> — checking + HYSA + cash</li>
               <li><span style={{color:'#f59e0b'}}>Debt</span> — sum of every active liability</li>
               <li><span style={{color:'#ef4444'}}>Credit Cards</span> — credit-card-only debt subset</li>
             </ul>
-            <p>Hover the chart for exact numbers per snapshot. Snapshots are captured automatically when you click "Apply paycheck" on the Payday screen.</p>
+            <p>Hover the chart for exact numbers per snapshot. Snapshots refresh automatically whenever you update a balance or apply a paycheck — at most one per day.</p>
           </>}
         >
           <Tag>Balances Over Time</Tag>
@@ -88,7 +88,7 @@ export default function Trends() {
           variant="green"
           className="cell-flex"
           helpTitle="Net Worth Now"
-          help={<p>Latest net-worth snapshot — captured the last time you applied a paycheck. The arrow + percentage compare it to the very first snapshot in your history. If you wipe and start over, this resets too.</p>}
+          help={<p>Latest net-worth snapshot — refreshed the last time any balance changed. The arrow + percentage compare it to the very first snapshot in your history. If you wipe and start over, this resets too.</p>}
         >
           <div>
             <Tag onGreen>Net Worth Now</Tag>

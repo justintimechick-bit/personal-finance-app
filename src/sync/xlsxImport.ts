@@ -1,4 +1,4 @@
-import { db } from '../db';
+import { db, backfillBalanceHistory } from '../db';
 import type {
   Account, Liability, IncomeSource, FixedExpense, Tier,
   AccountType, LiabilityType, IncomeType, ExpenseCategory, Cadence, PaymentMethod, CapType, ResetCadence,
@@ -352,18 +352,20 @@ export async function commitImport(preview: ImportPreview): Promise<void> {
   await db.transaction(
     'rw',
     [db.accounts, db.liabilities, db.incomeSources, db.fixedExpenses,
-     db.tiers, db.paycheckEvents, db.netWorthSnapshots, db.settings, db.meta],
+     db.tiers, db.paycheckEvents, db.netWorthSnapshots, db.balanceHistory, db.settings, db.meta],
     async () => {
       await Promise.all([
         db.accounts.clear(), db.liabilities.clear(), db.incomeSources.clear(),
         db.fixedExpenses.clear(), db.tiers.clear(), db.paycheckEvents.clear(),
-        db.netWorthSnapshots.clear(), db.settings.clear(),
+        db.netWorthSnapshots.clear(), db.balanceHistory.clear(), db.settings.clear(),
       ]);
       if (preview.accounts.valid.length) await db.accounts.bulkAdd(preview.accounts.valid as Account[]);
       if (preview.liabilities.valid.length) await db.liabilities.bulkAdd(preview.liabilities.valid as Liability[]);
       if (preview.incomeSources.valid.length) await db.incomeSources.bulkAdd(preview.incomeSources.valid as IncomeSource[]);
       if (preview.fixedExpenses.valid.length) await db.fixedExpenses.bulkAdd(preview.fixedExpenses.valid as FixedExpense[]);
       if (preview.tiers.valid.length) await db.tiers.bulkAdd(preview.tiers.valid as Tier[]);
+      // Baseline balance observations for the freshly imported entities
+      await backfillBalanceHistory();
       // Default settings (matches the seed defaults — user can edit afterwards)
       await db.settings.put({
         id: 1,

@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db';
+import { db, captureSnapshot } from '../db';
 import { allocate } from '../core/allocator';
 import { bankExpensesPerPeriod } from '../core/calc';
 import { fmtDate } from '../core/dates';
 import { Cell, Tag, Money, CurrencyInput } from '../components/UI';
 import { useAppUI } from '../store/useAppStore';
 import { scheduleAutoSave } from '../sync/driveSync';
-import type { PaycheckEvent, Cadence, Allocation } from '../types';
+import type { PaycheckEvent, Cadence, Allocation, BalanceEntry } from '../types';
 
 export default function Payday() {
   const accounts = useLiveQuery(() => db.accounts.toArray(), []);
@@ -128,32 +128,26 @@ export default function Payday() {
     };
 
     try {
-      await db.transaction('rw', [db.accounts, db.liabilities, db.paycheckEvents, db.netWorthSnapshots], async () => {
+      await db.transaction('rw', [db.accounts, db.liabilities, db.paycheckEvents, db.netWorthSnapshots, db.balanceHistory], async () => {
+        const balanceEntries: Omit<BalanceEntry, 'id'>[] = [];
         for (const a of accounts!) {
           const delta = splits[a.id] ?? 0;
           if (delta === 0 && a.id !== primaryChecking?.id) continue;
           const isChecking = a.id === primaryChecking?.id;
-          await db.accounts.update(a.id, { balance: a.balance + delta - (isChecking ? checkingReserve : 0), lastUpdated: date });
+          const newBalance = a.balance + delta - (isChecking ? checkingReserve : 0);
+          await db.accounts.update(a.id, { balance: newBalance, lastUpdated: date });
+          balanceEntries.push({ accountId: a.id, date, balance: newBalance, source: 'paycheck' });
         }
         for (const l of liabilities!) {
           const pay = liabilitySplits[l.id] ?? 0;
           if (pay <= 0) continue;
-          await db.liabilities.update(l.id, { balance: Math.max(0, l.balance - pay) });
+          const newBalance = Math.max(0, l.balance - pay);
+          await db.liabilities.update(l.id, { balance: newBalance });
+          balanceEntries.push({ liabilityId: l.id, date, balance: newBalance, source: 'paycheck' });
         }
         await db.paycheckEvents.add(event as PaycheckEvent);
-
-        const freshAccounts = await db.accounts.toArray();
-        const freshLiabs = await db.liabilities.toArray();
-        const liquid = freshAccounts.filter(a => ['checking', 'hysa', 'cash'].includes(a.type)).reduce((s, a) => s + a.balance, 0);
-        const invested = freshAccounts.filter(a => ['roth_ira', 'brokerage'].includes(a.type)).reduce((s, a) => s + a.balance, 0);
-        const totalAssetsSum = freshAccounts.reduce((s, a) => s + a.balance, 0);
-        const debtSum = freshLiabs.filter(l => l.isActive).reduce((s, l) => s + l.balance, 0);
-        const ccTotal = freshLiabs.filter(l => l.type === 'credit_card' && l.isActive).reduce((s, l) => s + l.balance, 0);
-        await db.netWorthSnapshots.add({
-          date, totalLiquid: liquid, totalInvested: invested, totalDebt: debtSum,
-          totalCreditCard: ccTotal, netWorth: totalAssetsSum - debtSum,
-          notes: `After paycheck: ${selectedSource.name}`,
-        } as any);
+        if (balanceEntries.length) await db.balanceHistory.bulkAdd(balanceEntries as BalanceEntry[]);
+        await captureSnapshot({ date, source: 'paycheck', notes: `After paycheck: ${selectedSource.name}` });
       });
     } catch (err) {
       console.error('Apply paycheck failed:', err);

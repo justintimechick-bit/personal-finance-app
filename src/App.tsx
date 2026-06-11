@@ -73,7 +73,7 @@ function useBootstrap(setConfigError: (v: boolean) => void) {
       // These run after the auth branch resolves so the auth outcome is settled.
       const tables = [
         db.accounts, db.liabilities, db.incomeSources, db.fixedExpenses,
-        db.tiers, db.paycheckEvents, db.netWorthSnapshots, db.settings,
+        db.tiers, db.paycheckEvents, db.netWorthSnapshots, db.balanceHistory, db.settings,
       ];
       const onWrite = () => {
         useAppUI.getState().markEdited();
