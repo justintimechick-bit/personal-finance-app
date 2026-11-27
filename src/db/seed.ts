@@ -130,7 +130,9 @@ export async function resetDatabase(): Promise<void> {
       await Promise.all([
         db.accounts.clear(), db.liabilities.clear(), db.incomeSources.clear(),
         db.fixedExpenses.clear(), db.tiers.clear(), db.paycheckEvents.clear(),
-        db.netWorthSnapshots.clear(), db.balanceHistory.clear(), db.settings.clear(), db.meta.clear(),
+        db.netWorthSnapshots.clear(), db.balanceHistory.clear(), db.settings.clear(),
+        // Only the wiped flag — keep the ownerEmail stamp (see claimLocalDataFor).
+        db.meta.delete('wiped'),
       ]);
     },
   );

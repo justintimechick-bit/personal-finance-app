@@ -5,13 +5,13 @@ import Dashboard from './screens/Dashboard';
 import Payday from './screens/Payday';
 import Accounts from './screens/Accounts';
 import Manage from './screens/Manage';
-import Trends from './screens/Trends';
+import Insights from './screens/Insights';
 import Settings from './screens/Settings';
 import Onboarding from './screens/Onboarding';
 import { GoogleSignInWall } from './components/GoogleSignInWall';
-import { isFirstLaunch } from './db';
+import { isFirstLaunch, getLocalOwner } from './db';
 import { useAppUI } from './store/useAppStore';
-import { isConfigured, signInSilent, loadFromDrive, scheduleAutoSave } from './sync/driveSync';
+import { isConfigured, signInSilent, abandonPendingSignIn, loadFromDrive, scheduleAutoSave } from './sync/driveSync';
 import type { DriveUser } from './sync/driveSync';
 import { db } from './db';
 
@@ -41,11 +41,15 @@ function useBootstrap(setConfigError: (v: boolean) => void) {
           return;
         }
 
-        // Step 2: Try a silent sign-in. Race against a 5s timeout so a hung
-        // Google call can't pin the app on "Loading…".
-        const silent = signInSilent();
+        // Step 2: Try a silent sign-in, pinned to whoever owns the local cache
+        // so Google can't silently hand us a different account. Race against
+        // a 5s timeout so a hung Google call can't pin the app on "Loading…";
+        // on timeout, abandon the attempt so a late response can't adopt a
+        // session behind the sign-in wall.
+        const silent = signInSilent(await getLocalOwner());
         const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000));
         const user = await Promise.race([silent, timeout]);
+        if (!user) abandonPendingSignIn();
 
         if (user) {
           // Silent sign-in succeeded — load Drive data and proceed to app.
@@ -54,6 +58,13 @@ function useBootstrap(setConfigError: (v: boolean) => void) {
           if (r.ok) markSynced();
 
           const first = await isFirstLaunch();
+          if (!r.ok && first) {
+            // Nothing local for this account and Drive unreachable — don't
+            // offer onboarding, whose first save would overwrite their file.
+            // The wall's retry surfaces the actual error.
+            setAuthRequired(true);
+            return;
+          }
           setNeedsOnboarding(first);
           setAuthRequired(false);
         } else {
@@ -91,23 +102,33 @@ function useBootstrap(setConfigError: (v: boolean) => void) {
 // ─── Post-sign-in continuation ────────────────────────────────
 
 async function handleSignInSuccess(user: DriveUser): Promise<void> {
-  const { setDriveStatus, setAuthRequired, setNeedsOnboarding, showToast } = useAppUI.getState();
+  const { setDriveStatus, setAuthRequired, setNeedsOnboarding, showToast, markSynced } = useAppUI.getState();
 
   setDriveStatus('signed_in', user);
-  setAuthRequired(false);
 
+  // Load (which first claims/wipes the local cache for this account) BEFORE
+  // lifting the auth wall, so no other account's data ever renders.
   const result = await loadFromDrive();
 
   if (result.ok && !result.emptyRemote) {
+    markSynced();
     setNeedsOnboarding(false);
+    setAuthRequired(false);
     showToast(`Welcome back, ${user.name}. Loaded data from Drive.`, 'success');
   } else if (result.ok && result.emptyRemote) {
     setNeedsOnboarding(true);
+    setAuthRequired(false);
     showToast(`Signed in as ${user.email}. Choose how to set up your data.`, 'info');
+  } else if (!(await isFirstLaunch())) {
+    // Drive unreachable, but this account's own local cache is intact.
+    setNeedsOnboarding(false);
+    setAuthRequired(false);
+    showToast(`Signed in as ${user.email}, but couldn't reach Drive: ${result.reason}`, 'error');
   } else {
-    // Drive load failed — route to onboarding setup cards.
-    setNeedsOnboarding(true);
-    showToast(`Signed in as ${user.email}. Choose how to set up your data.`, 'info');
+    // Drive unreachable and nothing local — stay on the wall (which shows
+    // this error). Onboarding here would overwrite the user's real Drive
+    // file on its first save.
+    throw new Error(`Couldn't load your data from Drive: ${result.reason}. Please try again.`);
   }
 }
 
@@ -183,7 +204,9 @@ export default function App() {
               <Route path="/payday" element={<Payday />} />
               <Route path="/accounts" element={<Accounts />} />
               <Route path="/manage" element={<Manage />} />
-              <Route path="/trends" element={<Trends />} />
+              <Route path="/insights" element={<Insights />} />
+              {/* Trends was folded into Insights; keep old links working. */}
+              <Route path="/trends" element={<Navigate to="/insights" replace />} />
               <Route path="/settings" element={<Settings />} />
             </Route>
           </Routes>

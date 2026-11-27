@@ -337,7 +337,7 @@ export default function Payday() {
             <li>Each account's balance is increased by the amount you typed (or for checking: increased by your typed amount, then decreased by the bank-transfer reserve to model the auto-pays leaving).</li>
             <li>Each liability's balance is decreased by the paydown amount you typed.</li>
             <li>A PaycheckEvent record is logged with the breakdown for history.</li>
-            <li>A net-worth snapshot is captured for the Trends chart.</li>
+            <li>A net-worth snapshot is captured for the trend charts on Insights.</li>
           </ul>
           <p>The button only unlocks when Remaining is exactly $0.</p>
         </>}

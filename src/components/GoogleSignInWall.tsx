@@ -4,7 +4,8 @@ import type { DriveUser } from '../sync/driveSync';
 import { useAppUI } from '../store/useAppStore';
 
 interface GoogleSignInWallProps {
-  onSuccess: (user: DriveUser) => void;
+  /** Loads the user's data; may throw to keep the wall up with an error. */
+  onSuccess: (user: DriveUser) => Promise<void>;
 }
 
 export function GoogleSignInWall({ onSuccess }: GoogleSignInWallProps) {
@@ -24,7 +25,9 @@ export function GoogleSignInWall({ onSuccess }: GoogleSignInWallProps) {
       );
       const user = await Promise.race([signIn(), timeout]);
       setDriveStatus('signed_in', user);
-      onSuccess(user);
+      // Keep the spinner up until the data load finishes — the wall stays
+      // in place until onSuccess has loaded this account's own data.
+      await onSuccess(user);
     } catch (err: any) {
       const message = err?.message ?? String(err);
       if (!/cancelled/i.test(message)) {
