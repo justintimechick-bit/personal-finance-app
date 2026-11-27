@@ -48,6 +48,23 @@ export class FinanceDB extends Dexie {
       ];
       if (entries.length) await tx.table('balanceHistory').bulkAdd(entries);
     });
+    // v3 added Plaid bank-linking tables; v4 removes them along with the
+    // feature. Formerly linked accounts/liabilities become ordinary manual
+    // rows, and the stored (encrypted) access tokens are dropped.
+    this.version(3).stores({
+      plaidItems: '++id, itemId',
+      transactions: '++id, &plaidTransactionId, accountId, liabilityId, itemId, date',
+    });
+    this.version(4).stores({
+      plaidItems: null,
+      transactions: null,
+    }).upgrade(async tx => {
+      const strip = (row: any) => {
+        delete row.source; delete row.plaidItemId; delete row.plaidAccountId; delete row.mask;
+      };
+      await tx.table('accounts').toCollection().modify(strip);
+      await tx.table('liabilities').toCollection().modify(strip);
+    });
   }
 }
 

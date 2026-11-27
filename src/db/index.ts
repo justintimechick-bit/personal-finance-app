@@ -32,9 +32,20 @@ export async function exportAllData() {
 
 // Restore everything from a JSON object (replaces all DB content).
 // Accepts v1 exports too — they lack balanceHistory, so we backfill baselines.
+// Exports from the removed Plaid feature may carry plaidItems / transactions
+// (ignored) and Plaid fields on accounts/liabilities (stripped below).
 type ExportedData = Omit<Awaited<ReturnType<typeof exportAllData>>, 'balanceHistory'> & {
   balanceHistory?: BalanceEntry[];
 };
+
+const PLAID_FIELDS = ['source', 'plaidItemId', 'plaidAccountId', 'mask'];
+function withoutPlaidFields<T extends object>(rows: T[]): T[] {
+  return rows.map(r => {
+    const copy: any = { ...r };
+    for (const f of PLAID_FIELDS) delete copy[f];
+    return copy;
+  });
+}
 
 export async function importAllData(data: ExportedData) {
   await db.transaction(
@@ -47,8 +58,8 @@ export async function importAllData(data: ExportedData) {
         db.fixedExpenses.clear(), db.tiers.clear(), db.paycheckEvents.clear(),
         db.netWorthSnapshots.clear(), db.balanceHistory.clear(), db.settings.clear(),
       ]);
-      await db.accounts.bulkAdd(data.accounts);
-      await db.liabilities.bulkAdd(data.liabilities);
+      await db.accounts.bulkAdd(withoutPlaidFields(data.accounts));
+      await db.liabilities.bulkAdd(withoutPlaidFields(data.liabilities));
       await db.incomeSources.bulkAdd(data.incomeSources);
       await db.fixedExpenses.bulkAdd(data.fixedExpenses);
       await db.tiers.bulkAdd(data.tiers);
