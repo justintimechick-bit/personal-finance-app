@@ -7,11 +7,12 @@
 //     finance-app-data.json. The Drive file ID is cached in localStorage per
 //     user email so subsequent loads skip the lookup query.
 //   - Token lifetime: GIS access tokens expire after ~1 hour. On a 401 from
-//     Drive, we silently re-acquire via tokenClient.requestAccessToken({prompt: ''}).
+//     Drive, we silently re-acquire a token for the SAME account (login_hint)
+//     and verify its identity before using it — a refresh never switches accounts.
 //     If the user's GIS session has also expired, status flips to token_expired
 //     and the sidebar surfaces a "Sign in" button.
 
-import { exportAllData, importAllData } from '../db';
+import { exportAllData, importAllData, claimLocalDataFor, clearLocalData } from '../db';
 
 declare global {
   interface Window {
@@ -21,7 +22,9 @@ declare global {
           initTokenClient: (config: {
             client_id: string;
             scope: string;
+            login_hint?: string;
             callback: (resp: { access_token?: string; error?: string; error_description?: string }) => void;
+            error_callback?: (err: { type: string; message?: string }) => void;
           }) => { requestAccessToken: (overrideConfig?: { prompt?: '' | 'none' | 'consent' | 'select_account' }) => void };
           revoke: (accessToken: string, done: () => void) => void;
         };
@@ -41,7 +44,6 @@ export interface DriveUser {
   pictureUrl: string | null;
 }
 
-let tokenClient: ReturnType<NonNullable<Window['google']>['accounts']['oauth2']['initTokenClient']> | null = null;
 let accessToken: string | null = null;
 let currentUser: DriveUser | null = null;
 let cachedFileId: string | null = null;
@@ -73,39 +75,50 @@ export function initGsi(): Promise<void> {
   return gsiPromise;
 }
 
-function ensureTokenClient(): NonNullable<typeof tokenClient> {
+// One token client per request, so each response can only resolve the request
+// that asked for it. (A single shared client with a swapped callback let a
+// slow, abandoned request — e.g. the bootstrap silent sign-in after its
+// timeout — resolve a *later* request with a different account's token.)
+//
+// This never touches the module-level accessToken; callers adopt the token
+// only after verifying whose it is.
+async function requestToken(
+  prompt: '' | 'none' | 'consent' | 'select_account',
+  loginHint?: string | null,
+): Promise<string | null> {
   if (!isConfigured()) throw new Error('Google OAuth client ID not configured (set VITE_GOOGLE_OAUTH_CLIENT_ID)');
-  if (tokenClient) return tokenClient;
-  if (!window.google?.accounts?.oauth2) throw new Error('GIS script not loaded — call initGsi() first');
-  tokenClient = window.google.accounts.oauth2.initTokenClient({
-    client_id: CLIENT_ID!,
-    scope: SCOPES,
-    // Callback is reassigned per-call via tokenCallbackResolver below.
-    callback: () => {},
-  });
-  return tokenClient!;
-}
-
-// requestAccessToken's callback is fixed at init time; we swap a resolver
-// reference each call so we can await the next token in a Promise.
-let tokenCallbackResolver: ((token: string | null) => void) | null = null;
-
-async function requestToken(prompt: '' | 'none' | 'consent' | 'select_account' = ''): Promise<string | null> {
   await initGsi();
-  const client = ensureTokenClient();
-  // Re-init the callback so it routes to our pending Promise.
-  (client as any).callback = (resp: { access_token?: string; error?: string }) => {
-    if (resp.access_token) {
-      accessToken = resp.access_token;
-      tokenCallbackResolver?.(resp.access_token);
-    } else {
-      tokenCallbackResolver?.(null);
-    }
-  };
+  if (!window.google?.accounts?.oauth2) throw new Error('GIS script not loaded');
   return new Promise<string | null>((resolve) => {
-    tokenCallbackResolver = resolve;
+    const client = window.google!.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID!,
+      scope: SCOPES,
+      // Pin silent/refresh requests to the expected account so Google doesn't
+      // hand back whichever account is the browser's default.
+      ...(loginHint ? { login_hint: loginHint } : {}),
+      callback: (resp) => resolve(resp.access_token ?? null),
+      // Popup closed / blocked — resolve instead of hanging forever.
+      error_callback: () => resolve(null),
+    });
     client.requestAccessToken({ prompt });
   });
+}
+
+// Monotonic sign-in generation. Any sign-in that finishes after a newer one
+// started (or after signOut / abandonPendingSignIn) is discarded, so a stale
+// response can never swap the session to a different account.
+let authGeneration = 0;
+
+/** Discard any in-flight sign-in (e.g. a silent attempt that timed out). */
+export function abandonPendingSignIn(): void {
+  authGeneration++;
+}
+
+function adoptSession(token: string, user: DriveUser): void {
+  if (currentUser && currentUser.email !== user.email) cancelAutoSave();
+  accessToken = token;
+  currentUser = user;
+  cachedFileId = localStorage.getItem(FILE_ID_LS_KEY(user.email));
 }
 
 async function fetchUserProfile(token: string): Promise<DriveUser> {
@@ -118,37 +131,53 @@ async function fetchUserProfile(token: string): Promise<DriveUser> {
 }
 
 export async function signIn(): Promise<DriveUser> {
+  const gen = ++authGeneration;
   const token = await requestToken('select_account');
   if (!token) throw new Error('Sign-in cancelled or failed');
   const user = await fetchUserProfile(token);
-  currentUser = user;
-  cachedFileId = localStorage.getItem(FILE_ID_LS_KEY(user.email));
+  if (gen !== authGeneration) throw new Error('Sign-in cancelled (superseded)');
+  adoptSession(token, user);
   return user;
 }
 
-export async function signInSilent(): Promise<DriveUser | null> {
+/**
+ * Silent sign-in, pinned to `expectedEmail` (the local cache's owner) when
+ * known. Returns null if Google has no session for that account.
+ */
+export async function signInSilent(expectedEmail?: string | null): Promise<DriveUser | null> {
   if (!isConfigured()) return null;
+  const gen = ++authGeneration;
   try {
-    const token = await requestToken('none');
+    const token = await requestToken('none', expectedEmail);
     if (!token) return null;
     const user = await fetchUserProfile(token);
-    currentUser = user;
-    cachedFileId = localStorage.getItem(FILE_ID_LS_KEY(user.email));
+    if (gen !== authGeneration) return null;
+    adoptSession(token, user);
     return user;
   } catch {
     return null;
   }
 }
 
+/**
+ * Ends the session AND wipes this browser's copy of the data, so the next
+ * person to sign in here can't see it. Callers should flush with
+ * saveToDrive() first if they want unsynced edits kept.
+ */
 export async function signOut(): Promise<void> {
-  if (accessToken && window.google?.accounts?.oauth2?.revoke) {
-    await new Promise<void>((resolve) => {
-      window.google!.accounts.oauth2.revoke(accessToken!, () => resolve());
-    });
-  }
+  authGeneration++;
+  cancelAutoSave();
+  const token = accessToken;
+  // Drop the session before wiping so the wipe's DB hooks can't schedule a save.
   accessToken = null;
   currentUser = null;
   cachedFileId = null;
+  await clearLocalData();
+  if (token && window.google?.accounts?.oauth2?.revoke) {
+    await new Promise<void>((resolve) => {
+      window.google!.accounts.oauth2.revoke(token, () => resolve());
+    });
+  }
 }
 
 // ─── Drive REST helpers ────────────────────────────────────────
@@ -158,10 +187,19 @@ async function driveFetch(url: string, init?: RequestInit, attempt = 0): Promise
   const headers = new Headers(init?.headers);
   headers.set('Authorization', `Bearer ${accessToken}`);
   const r = await fetch(url, { ...init, headers });
-  if (r.status === 401 && attempt === 0) {
-    // Token expired — try a silent refresh and retry once.
-    const refreshed = await requestToken('none');
-    if (refreshed) return driveFetch(url, init, attempt + 1);
+  if (r.status === 401 && attempt === 0 && currentUser) {
+    // Token expired — try a silent refresh for the SAME account and retry once.
+    // Verify identity before adopting: never let a refresh switch accounts.
+    const expected = currentUser;
+    const gen = authGeneration;
+    const refreshed = await requestToken('none', expected.email).catch(() => null);
+    if (refreshed && gen === authGeneration) {
+      const who = await fetchUserProfile(refreshed).catch(() => null);
+      if (who?.email === expected.email && gen === authGeneration) {
+        accessToken = refreshed;
+        return driveFetch(url, init, attempt + 1);
+      }
+    }
   }
   return r;
 }
@@ -232,25 +270,45 @@ async function readFile(fileId: string): Promise<string> {
 
 // ─── Public sync ops ───────────────────────────────────────────
 
+// True while loadFromDrive is replacing local data. Auto-save is suppressed so
+// a half-loaded (or just-wiped) DB can never be pushed over the user's file.
+let loadInFlight = false;
+
 export async function loadFromDrive(): Promise<{ ok: boolean; reason?: string; emptyRemote?: boolean }> {
   if (!currentUser) return { ok: false, reason: 'not signed in' };
+  const user = currentUser;
+  loadInFlight = true;
+  cancelAutoSave();
   try {
+    // Before anything else — including network calls that may fail — make
+    // sure the local cache belongs to this account. Otherwise a previous
+    // user's numbers would show (and auto-save into this user's Drive)
+    // whenever this account has no Drive file yet or the load fails.
+    await claimLocalDataFor(user.email);
     const fileId = await findFileId();
     if (!fileId) return { ok: true, emptyRemote: true };
     const text = await readFile(fileId);
     if (!text.trim()) return { ok: true, emptyRemote: true };
     const data = JSON.parse(text);
+    if (currentUser !== user) return { ok: false, reason: 'account changed during load' };
     await importAllData(data);
     return { ok: true };
   } catch (err: any) {
     return { ok: false, reason: err?.message ?? String(err) };
+  } finally {
+    loadInFlight = false;
+    // The import's own DB hooks queued a save of data we just read — drop it.
+    cancelAutoSave();
   }
 }
 
 export async function saveToDrive(): Promise<{ ok: boolean; reason?: string }> {
   if (!currentUser) return { ok: false, reason: 'not signed in' };
+  if (loadInFlight) return { ok: false, reason: 'load from Drive in progress' };
+  const user = currentUser;
   try {
     const data = await exportAllData();
+    if (currentUser !== user) return { ok: false, reason: 'account changed during save' };
     const json = JSON.stringify(data, null, 2);
     let fileId = await findFileId();
     if (!fileId) {
@@ -274,9 +332,19 @@ export async function saveToDrive(): Promise<{ ok: boolean; reason?: string }> {
 // so we don't have to touch every call site.
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 export function scheduleAutoSave(delayMs = 1500): void {
-  if (!currentUser) return;
+  if (!currentUser || loadInFlight) return;
   if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { void saveToDrive(); }, delayMs);
+  const user = currentUser;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    // Only save into the Drive of the account that made the edit.
+    if (currentUser === user) void saveToDrive();
+  }, delayMs);
+}
+
+function cancelAutoSave(): void {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = null;
 }
 
 // ─── Manual backup / restore (kept independent of cloud sync) ──

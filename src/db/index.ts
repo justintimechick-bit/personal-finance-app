@@ -63,3 +63,40 @@ export async function importAllData(data: ExportedData) {
     },
   );
 }
+
+// ─── Local data ownership ─────────────────────────────────────
+// IndexedDB is per-browser, not per-Google-account, so the local cache must
+// record whose data it holds. Every sign-in claims the cache for that email
+// and wipes it first if it belonged to someone else (or to no one we can
+// prove — pre-ownership caches). Lives in `meta`, which is never exported to
+// Drive, so the owner stamp can't travel between accounts.
+
+const OWNER_KEY = 'ownerEmail';
+
+const normalizeEmail = (email: string) => email.trim().toLowerCase();
+
+export async function getLocalOwner(): Promise<string | null> {
+  const row = await db.meta.get(OWNER_KEY);
+  return typeof row?.value === 'string' ? row.value : null;
+}
+
+/** Wipes every user-data table plus the owner stamp. */
+export async function clearLocalData(): Promise<void> {
+  await db.transaction('rw', db.tables, async () => {
+    await Promise.all(db.tables.map(t => t.clear()));
+  });
+}
+
+/**
+ * Makes the local cache safe to show to `email`: if it's owned by anyone
+ * else (or unowned), it is wiped before being stamped with the new owner.
+ * Returns true when a wipe happened.
+ */
+export async function claimLocalDataFor(email: string): Promise<boolean> {
+  const owner = normalizeEmail(email);
+  const current = await getLocalOwner();
+  if (current === owner) return false;
+  await clearLocalData();
+  await db.meta.put({ key: OWNER_KEY, value: owner });
+  return true;
+}

@@ -46,10 +46,13 @@ export default function Settings() {
     }
   }
   async function handleSignOut() {
-    if (!confirm('Sign out? Your data stays in this browser; Drive sync stops.')) return;
+    if (!confirm('Sign out? Your data will be removed from this browser (it stays in your Google Drive).')) return;
+    // Flush first — signOut wipes the local copy, so unsynced edits would be lost.
+    const save = await saveToDrive();
+    if (!save.ok && !confirm(`Couldn't sync to Drive (${save.reason}). Sign out anyway and lose unsynced changes?`)) return;
     await signOut();
     setDriveStatus('signed_out', null);
-    showToast('Signed out', 'info');
+    useAppUI.getState().setAuthRequired(true);
   }
   async function handleForceSave() {
     const res = await saveToDrive();
