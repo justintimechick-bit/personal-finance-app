@@ -4,7 +4,7 @@ import type { Account, Liability, BalanceEntry, BalanceSource, NetWorthSnapshot 
 // Balance-first model: observed balances are the source of truth.
 // Every balance change — manual edit or applied paycheck — flows through here so
 // it (a) appends an immutable BalanceEntry and (b) refreshes the day's
-// net-worth snapshot. Trends and savings stats derive from those two streams,
+// net-worth snapshot. Insights trends and savings stats derive from those two streams,
 // so the app stays accurate no matter how money is recorded.
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -21,7 +21,7 @@ function snapshotTotals(accounts: Account[], liabilities: Liability[]) {
 
 /**
  * Upsert the net-worth snapshot for `date` from current balances.
- * One snapshot per day: repeated edits refresh the same row, so Trends gets a
+ * One snapshot per day: repeated edits refresh the same row, so Insights gets a
  * clean daily series. A 'paycheck' label survives later manual edits the same
  * day (the totals still refresh). Safe to call standalone or inside a caller's
  * transaction that includes accounts, liabilities, and netWorthSnapshots.

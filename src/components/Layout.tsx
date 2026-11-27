@@ -12,7 +12,7 @@ const NAV = [
   { to: '/payday',   label: 'Payday',    icon: '↑' },
   { to: '/accounts', label: 'Accounts',  icon: '⊟' },
   { to: '/manage',   label: 'Manage',    icon: '◧' },
-  { to: '/trends',   label: 'Trends',    icon: '↗' },
+  { to: '/insights', label: 'Insights',  icon: '◔' },
   { to: '/settings', label: 'Settings',  icon: '⊙' },
 ];
 

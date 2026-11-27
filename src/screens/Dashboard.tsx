@@ -228,7 +228,7 @@ export default function Dashboard() {
           className="flex-1"
           style={{ minHeight: 200 }}
           helpTitle="Net Worth Over Time"
-          help={<p>One data point per day with balance activity — updating a balance on the Accounts screen or applying a paycheck refreshes that day's snapshot. The chart starts when you have at least 2 snapshots. For multi-line breakdowns (liquid, debt, credit cards), see the Trends page.</p>}
+          help={<p>One data point per day with balance activity — updating a balance on the Accounts screen or applying a paycheck refreshes that day's snapshot. The chart starts when you have at least 2 snapshots. For liquid, invested, debt and credit-card trends, and what each is made of, see Insights.</p>}
         >
           <Tag>Net Worth Over Time</Tag>
           <div className="mt-2 h-[calc(100%-24px)]">

@@ -8,7 +8,7 @@ A personal finance tracker that runs entirely in the browser. Log paychecks, man
 - **Payday** — log a paycheck and split it across your accounts and liability paydowns. Auto-reserves bank-transfer expenses (rent, insurance, etc.) in checking. Live "remaining" math; "Use suggested" pre-fills from your tier waterfall (suggestion only, never auto-applied)
 - **Accounts** — edit balances, drag-reorder for the Payday display, mark accounts as "not opened yet"
 - **Manage** — configure income sources, fixed expenses, and the (optional) tier waterfall used to generate suggestions
-- **Trends** — multi-line chart of net worth, liquid, debt, and credit-card balances over time
+- **Insights** — your money over months and years. One range control (3M / 6M / YTD / 1Y / All) drives headline tiles, a net-worth chart, a "what moved it" breakdown, and a panel each for **Liquid**, **Invested**, **Debt** and **Credit cards** showing what each total is made of and how every account in it changed. Below that: a month-by-month heatmap across years, today's balance sheet and asset mix, budget/runway/payoff/Roth planning, and data-health checks
 - **Settings** — cloud sync, app preferences, bulk import, manual JSON backup, danger-zone reset/wipe
 
 ## Setup: Google OAuth (required for cloud sync)
@@ -53,7 +53,7 @@ You'll land on the **Onboarding** screen with up to four options:
 
 1. **Payday** — paste your net amount, split it across accounts (HYSA, Roth, brokerage, etc.) and any liability paydowns. The primary checking row pre-fills with the amount needed to cover this period's bank-transfer expenses. Click **+ Fill remainder** to dump the rest into one row. Apply unlocks when **Remaining = $0**.
 2. **Accounts** — when a real-world balance drifts from what the app projects, click the row to edit it directly.
-3. **Trends** — every applied paycheck logs a snapshot, so you'll see the four lines (net worth / liquid / debt / credit cards) tick forward.
+3. **Insights** — every balance update or applied paycheck logs a snapshot, so net worth, liquid, invested, debt and credit-card trends tick forward.
 
 The app records what *should* happen; you still need to physically move the money (HYSA transfer, Roth contribution, CC payment).
 
@@ -95,7 +95,8 @@ Stored in IndexedDB via Dexie:
 - `fixedExpenses` — recurring outflows. `paymentMethod` of `Bank Transfer` reserves cash in checking each paycheck; `Credit Card` grows the CC balance
 - `tiers` — priority-ordered allocation suggestions (not auto-applied)
 - `paycheckEvents` — log of each applied paycheck and its allocations (per-account or per-liability)
-- `netWorthSnapshots` — captured on every paycheck; powers the Trends chart
+- `netWorthSnapshots` — one per day that balances change (paycheck or manual edit); the recorded totals behind every Insights trend
+- `balanceHistory` — every observed account/liability balance; shows what each Insights total is made of, account by account
 - `settings` — CC reserve buffer, Roth cap, target savings rate, app name/tagline, etc.
 
 `exportAllData()` / `importAllData()` round-trip the whole DB through a single JSON object — same shape used for cloud sync and Manual Backup.

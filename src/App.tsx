@@ -5,7 +5,7 @@ import Dashboard from './screens/Dashboard';
 import Payday from './screens/Payday';
 import Accounts from './screens/Accounts';
 import Manage from './screens/Manage';
-import Trends from './screens/Trends';
+import Insights from './screens/Insights';
 import Settings from './screens/Settings';
 import Onboarding from './screens/Onboarding';
 import { GoogleSignInWall } from './components/GoogleSignInWall';
@@ -183,7 +183,9 @@ export default function App() {
               <Route path="/payday" element={<Payday />} />
               <Route path="/accounts" element={<Accounts />} />
               <Route path="/manage" element={<Manage />} />
-              <Route path="/trends" element={<Trends />} />
+              <Route path="/insights" element={<Insights />} />
+              {/* Trends was folded into Insights; keep old links working. */}
+              <Route path="/trends" element={<Navigate to="/insights" replace />} />
               <Route path="/settings" element={<Settings />} />
             </Route>
           </Routes>

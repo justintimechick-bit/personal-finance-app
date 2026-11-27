@@ -56,7 +56,10 @@ export default function Accounts() {
     scheduleAutoSave(500); setEditingAcctId(null); showToast('Balance updated', 'success');
   }
   const updateAccountField = async (id: number, field: string, value: any) => {
-    await db.accounts.update(id, { [field]: value }); scheduleAutoSave(500);
+    await db.accounts.update(id, { [field]: value });
+    // Retyping moves money between Liquid / Invested / Other — keep the day's snapshot honest
+    if (field === 'type') await captureSnapshot({ source: 'manual', notes: 'Account type changed' });
+    scheduleAutoSave(500);
   };
   async function updateLiabilityBalance(id: number, balance: number) {
     await observeLiabilityBalance(id, balance);
@@ -64,8 +67,10 @@ export default function Accounts() {
   }
   const updateLiabilityField = async (id: number, field: string, value: any) => {
     await db.liabilities.update(id, { [field]: value });
-    // Toggling a liability active/inactive moves total debt — keep the day's snapshot honest
-    if (field === 'isActive') await captureSnapshot({ source: 'manual', notes: 'Liability status changed' });
+    // Toggling active/inactive moves total debt, and retyping moves the credit-card share — keep the day's snapshot honest
+    if (field === 'isActive' || field === 'type') {
+      await captureSnapshot({ source: 'manual', notes: field === 'type' ? 'Liability type changed' : 'Liability status changed' });
+    }
     scheduleAutoSave(500);
   };
   async function addAccount() {
